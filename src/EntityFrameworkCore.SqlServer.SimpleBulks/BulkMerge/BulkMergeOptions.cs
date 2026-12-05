@@ -6,6 +6,8 @@ public class BulkMergeOptions : BulkOptions
 {
     public static readonly BulkMergeOptions DefaultOptions = new BulkMergeOptions();
 
+    public bool CreateIndexOnTempTable { get; set; }
+
     public string Collation { get; set; } = Constants.DefaultCollation;
 
     public bool WithHoldLock { get; set; }

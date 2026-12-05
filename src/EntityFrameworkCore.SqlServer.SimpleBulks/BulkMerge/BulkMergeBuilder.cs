@@ -97,6 +97,11 @@ public class BulkMergeBuilder<T>
         return _table.IncludeDiscriminator(_mergeKeys);
     }
 
+    private string CreateIndex(string tableName)
+    {
+        return $"CREATE NONCLUSTERED INDEX [Idx_Id] ON {tableName} ({string.Join(",", GetKeys().Select(x => $"[{x.Replace("]", "]]")}]"))});";
+    }
+
     private string CreateJoinCondition()
     {
         var keys = GetKeys();
@@ -172,7 +177,7 @@ public class BulkMergeBuilder<T>
 
         bool returnDbGeneratedId = _options.ReturnDbGeneratedId && !string.IsNullOrEmpty(_outputIdColumn) && _insertColumnNames.Any();
 
-        var temptableName = $"[#{Guid.NewGuid()}]";
+        var tempTableName = $"[#{Guid.NewGuid()}]";
 
         var propertyNames = _updateColumnNames.ToList();
         propertyNames.AddRange(_mergeKeys);
@@ -186,7 +191,12 @@ public class BulkMergeBuilder<T>
             AddIndexNumberColumn = returnDbGeneratedId,
             Discriminator = _table.Discriminator
         });
-        var sqlCreateTemptable = dataTable.GenerateTableDefinition(temptableName, null, _table.ColumnTypeMappings);
+        var sqlCreateTemptable = dataTable.GenerateTableDefinition(tempTableName, null, _table.ColumnTypeMappings);
+        if (_options.CreateIndexOnTempTable)
+        {
+            sqlCreateTemptable += $"\n{CreateIndex(tempTableName)}";
+        }
+
 
         var mergeStatementBuilder = new StringBuilder();
 
@@ -195,7 +205,7 @@ public class BulkMergeBuilder<T>
         var hint = _options.WithHoldLock ? " WITH (HOLDLOCK)" : string.Empty;
 
         mergeStatementBuilder.AppendLine($"MERGE {_table.SchemaQualifiedTableName}{hint} t");
-        mergeStatementBuilder.AppendLine($"    USING {temptableName} s");
+        mergeStatementBuilder.AppendLine($"    USING {tempTableName} s");
         mergeStatementBuilder.AppendLine($"ON ({joinCondition})");
 
         if (_updateColumnNames.Any())
@@ -237,8 +247,8 @@ public class BulkMergeBuilder<T>
         }
         Log("End creating temp table.");
 
-        Log($"Begin executing SqlBulkCopy. TableName: {temptableName}");
-        _connectionContext.SqlBulkCopy(dataTable, temptableName, null, _options);
+        Log($"Begin executing SqlBulkCopy. TableName: {tempTableName}");
+        _connectionContext.SqlBulkCopy(dataTable, tempTableName, null, _options);
         Log("End executing SqlBulkCopy.");
 
         var sqlMergeStatement = mergeStatementBuilder.ToString();
@@ -462,7 +472,7 @@ public class BulkMergeBuilder<T>
 
         bool returnDbGeneratedId = _options.ReturnDbGeneratedId && !string.IsNullOrEmpty(_outputIdColumn) && _insertColumnNames.Any();
 
-        var temptableName = $"[#{Guid.NewGuid()}]";
+        var tempTableName = $"[#{Guid.NewGuid()}]";
 
         var propertyNames = _updateColumnNames.ToList();
         propertyNames.AddRange(_mergeKeys);
@@ -476,7 +486,12 @@ public class BulkMergeBuilder<T>
             AddIndexNumberColumn = returnDbGeneratedId,
             Discriminator = _table.Discriminator
         }, cancellationToken);
-        var sqlCreateTemptable = dataTable.GenerateTableDefinition(temptableName, null, _table.ColumnTypeMappings);
+        var sqlCreateTemptable = dataTable.GenerateTableDefinition(tempTableName, null, _table.ColumnTypeMappings);
+        if (_options.CreateIndexOnTempTable)
+        {
+            sqlCreateTemptable += $"\n{CreateIndex(tempTableName)}";
+        }
+
 
         var mergeStatementBuilder = new StringBuilder();
 
@@ -485,7 +500,7 @@ public class BulkMergeBuilder<T>
         var hint = _options.WithHoldLock ? " WITH (HOLDLOCK)" : string.Empty;
 
         mergeStatementBuilder.AppendLine($"MERGE {_table.SchemaQualifiedTableName}{hint} t");
-        mergeStatementBuilder.AppendLine($"    USING {temptableName} s");
+        mergeStatementBuilder.AppendLine($"    USING {tempTableName} s");
         mergeStatementBuilder.AppendLine($"ON ({joinCondition})");
 
         if (_updateColumnNames.Any())
@@ -527,8 +542,8 @@ public class BulkMergeBuilder<T>
         }
         Log("End creating temp table.");
 
-        Log($"Begin executing SqlBulkCopy. TableName: {temptableName}");
-        await _connectionContext.SqlBulkCopyAsync(dataTable, temptableName, null, _options, cancellationToken);
+        Log($"Begin executing SqlBulkCopy. TableName: {tempTableName}");
+        await _connectionContext.SqlBulkCopyAsync(dataTable, tempTableName, null, _options, cancellationToken);
         Log("End executing SqlBulkCopy.");
 
         var sqlMergeStatement = mergeStatementBuilder.ToString();

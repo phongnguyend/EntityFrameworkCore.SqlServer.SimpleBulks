@@ -54,6 +54,11 @@ public class BulkDeleteBuilder<T>
         return _table.IncludeDiscriminator(_deleteKeys);
     }
 
+    private string CreateIndex(string tableName)
+    {
+        return $"CREATE NONCLUSTERED INDEX [Idx_Id] ON {tableName} ({string.Join(",", GetKeys().Select(x => $"[{x.Replace("]", "]]")}]"))});";
+    }
+
     private string CreateJoinCondition(DataTable dataTable)
     {
         var keys = GetKeys();
@@ -83,7 +88,7 @@ public class BulkDeleteBuilder<T>
             return SingleDelete(data.First());
         }
 
-        var temptableName = $"[#{Guid.NewGuid()}]";
+        var tempTableName = $"[#{Guid.NewGuid()}]";
         var dataTable = data.ToDataTable(new DataTableOptions
         {
             PropertyNames = _deleteKeys,
@@ -91,11 +96,16 @@ public class BulkDeleteBuilder<T>
             AddIndexNumberColumn = false,
             Discriminator = _table.Discriminator
         });
-        var sqlCreateTemptable = dataTable.GenerateTableDefinition(temptableName, null, _table.ColumnTypeMappings);
+        var sqlCreateTemptable = dataTable.GenerateTableDefinition(tempTableName, null, _table.ColumnTypeMappings);
+        if (_options.CreateIndexOnTempTable)
+        {
+            sqlCreateTemptable += $"\n{CreateIndex(tempTableName)}";
+        }
+
 
         var joinCondition = CreateJoinCondition(dataTable);
 
-        var deleteStatement = $"DELETE a FROM {_table.SchemaQualifiedTableName} a JOIN {temptableName} b ON " + joinCondition;
+        var deleteStatement = $"DELETE a FROM {_table.SchemaQualifiedTableName} a JOIN {tempTableName} b ON " + joinCondition;
 
         _connectionContext.EnsureOpen();
 
@@ -109,9 +119,9 @@ public class BulkDeleteBuilder<T>
         Log("End creating temp table.");
 
 
-        Log($"Begin executing SqlBulkCopy. TableName: {temptableName}");
+        Log($"Begin executing SqlBulkCopy. TableName: {tempTableName}");
 
-        _connectionContext.SqlBulkCopy(dataTable, temptableName, null, _options);
+        _connectionContext.SqlBulkCopy(dataTable, tempTableName, null, _options);
 
         Log("End executing SqlBulkCopy.");
 
@@ -178,7 +188,7 @@ public class BulkDeleteBuilder<T>
             return await SingleDeleteAsync(data.First(), cancellationToken);
         }
 
-        var temptableName = $"[#{Guid.NewGuid()}]";
+        var tempTableName = $"[#{Guid.NewGuid()}]";
         var dataTable = await data.ToDataTableAsync(new DataTableOptions
         {
             PropertyNames = _deleteKeys,
@@ -186,11 +196,16 @@ public class BulkDeleteBuilder<T>
             AddIndexNumberColumn = false,
             Discriminator = _table.Discriminator
         }, cancellationToken);
-        var sqlCreateTemptable = dataTable.GenerateTableDefinition(temptableName, null, _table.ColumnTypeMappings);
+        var sqlCreateTemptable = dataTable.GenerateTableDefinition(tempTableName, null, _table.ColumnTypeMappings);
+        if (_options.CreateIndexOnTempTable)
+        {
+            sqlCreateTemptable += $"\n{CreateIndex(tempTableName)}";
+        }
+
 
         var joinCondition = CreateJoinCondition(dataTable);
 
-        var deleteStatement = $"DELETE a FROM {_table.SchemaQualifiedTableName} a JOIN {temptableName} b ON " + joinCondition;
+        var deleteStatement = $"DELETE a FROM {_table.SchemaQualifiedTableName} a JOIN {tempTableName} b ON " + joinCondition;
 
         await _connectionContext.EnsureOpenAsync(cancellationToken);
 
@@ -203,9 +218,9 @@ public class BulkDeleteBuilder<T>
 
         Log("End creating temp table.");
 
-        Log($"Begin executing SqlBulkCopy. TableName: {temptableName}");
+        Log($"Begin executing SqlBulkCopy. TableName: {tempTableName}");
 
-        await _connectionContext.SqlBulkCopyAsync(dataTable, temptableName, null, _options, cancellationToken);
+        await _connectionContext.SqlBulkCopyAsync(dataTable, tempTableName, null, _options, cancellationToken);
 
         Log("End executing SqlBulkCopy.");
 

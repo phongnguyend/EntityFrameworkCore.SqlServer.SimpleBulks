@@ -106,6 +106,11 @@ public class BulkUpdateBuilder<T>
         return _table.IncludeDiscriminator(_updateKeys);
     }
 
+    private string CreateIndex(string tableName)
+    {
+        return $"CREATE NONCLUSTERED INDEX [Idx_Id] ON {tableName} ({string.Join(",", GetKeys().Select(x => $"[{x.Replace("]", "]]")}]"))});";
+    }
+
     private string CreateJoinCondition(DataTable dataTable)
     {
         var keys = GetKeys();
@@ -135,7 +140,7 @@ public class BulkUpdateBuilder<T>
             return SingleUpdate(data.First());
         }
 
-        var temptableName = $"[#{Guid.NewGuid()}]";
+        var tempTableName = $"[#{Guid.NewGuid()}]";
 
         var propertyNamesIncludeId = _columnNames.ToList();
         propertyNamesIncludeId.AddRange(_updateKeys);
@@ -147,14 +152,19 @@ public class BulkUpdateBuilder<T>
             AddIndexNumberColumn = false,
             Discriminator = _table.Discriminator
         });
-        var sqlCreateTemptable = dataTable.GenerateTableDefinition(temptableName, null, _table.ColumnTypeMappings);
+        var sqlCreateTemptable = dataTable.GenerateTableDefinition(tempTableName, null, _table.ColumnTypeMappings);
+        if (_options.CreateIndexOnTempTable)
+        {
+            sqlCreateTemptable += $"\n{CreateIndex(tempTableName)}";
+        }
+
 
         var joinCondition = CreateJoinCondition(dataTable);
 
         var updateStatementBuilder = new StringBuilder();
         updateStatementBuilder.AppendLine("UPDATE a SET");
         updateStatementBuilder.AppendLine(string.Join("," + Environment.NewLine, _columnNames.Select(x => CreateSetStatement(x, "a", "b"))));
-        updateStatementBuilder.AppendLine($"FROM {_table.SchemaQualifiedTableName} a JOIN {temptableName} b ON " + joinCondition);
+        updateStatementBuilder.AppendLine($"FROM {_table.SchemaQualifiedTableName} a JOIN {tempTableName} b ON " + joinCondition);
 
         _connectionContext.EnsureOpen();
 
@@ -165,8 +175,8 @@ public class BulkUpdateBuilder<T>
         }
         Log("End creating temp table.");
 
-        Log($"Begin executing SqlBulkCopy. TableName: {temptableName}");
-        _connectionContext.SqlBulkCopy(dataTable, temptableName, null, _options);
+        Log($"Begin executing SqlBulkCopy. TableName: {tempTableName}");
+        _connectionContext.SqlBulkCopy(dataTable, tempTableName, null, _options);
         Log("End executing SqlBulkCopy.");
 
         var sqlUpdateStatement = updateStatementBuilder.ToString();
@@ -221,7 +231,7 @@ public class BulkUpdateBuilder<T>
             return await SingleUpdateAsync(data.First(), cancellationToken);
         }
 
-        var temptableName = $"[#{Guid.NewGuid()}]";
+        var tempTableName = $"[#{Guid.NewGuid()}]";
 
         var propertyNamesIncludeId = _columnNames.ToList();
         propertyNamesIncludeId.AddRange(_updateKeys);
@@ -233,14 +243,19 @@ public class BulkUpdateBuilder<T>
             AddIndexNumberColumn = false,
             Discriminator = _table.Discriminator
         }, cancellationToken);
-        var sqlCreateTemptable = dataTable.GenerateTableDefinition(temptableName, null, _table.ColumnTypeMappings);
+        var sqlCreateTemptable = dataTable.GenerateTableDefinition(tempTableName, null, _table.ColumnTypeMappings);
+        if (_options.CreateIndexOnTempTable)
+        {
+            sqlCreateTemptable += $"\n{CreateIndex(tempTableName)}";
+        }
+
 
         var joinCondition = CreateJoinCondition(dataTable);
 
         var updateStatementBuilder = new StringBuilder();
         updateStatementBuilder.AppendLine("UPDATE a SET");
         updateStatementBuilder.AppendLine(string.Join("," + Environment.NewLine, _columnNames.Select(x => CreateSetStatement(x, "a", "b"))));
-        updateStatementBuilder.AppendLine($"FROM {_table.SchemaQualifiedTableName} a JOIN {temptableName} b ON " + joinCondition);
+        updateStatementBuilder.AppendLine($"FROM {_table.SchemaQualifiedTableName} a JOIN {tempTableName} b ON " + joinCondition);
 
         await _connectionContext.EnsureOpenAsync(cancellationToken);
 
@@ -251,8 +266,8 @@ public class BulkUpdateBuilder<T>
         }
         Log("End creating temp table.");
 
-        Log($"Begin executing SqlBulkCopy. TableName: {temptableName}");
-        await _connectionContext.SqlBulkCopyAsync(dataTable, temptableName, null, _options, cancellationToken);
+        Log($"Begin executing SqlBulkCopy. TableName: {tempTableName}");
+        await _connectionContext.SqlBulkCopyAsync(dataTable, tempTableName, null, _options, cancellationToken);
         Log("End executing SqlBulkCopy.");
 
         var sqlUpdateStatement = updateStatementBuilder.ToString();
